@@ -15,9 +15,9 @@ public sealed class CatalogService
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _sinks = sinks ?? throw new ArgumentNullException(nameof(sinks));
     }
-    // Подія для повідомлення про зміни каталогу
+    // Подія для повідомлення про зміни каталогут *
     public event EventHandler<CatalogChangedEventArgs>? Changed;
-//делегат, який приймає один параметр типу string
+//делегат, який приймає один параметр типу string(*) додаткове 
 public int Import(IEnumerable<string> rows, Action<string> reportSkipped)
 {
     ArgumentNullException.ThrowIfNull(rows);
@@ -77,7 +77,7 @@ public int Import(IEnumerable<string> rows, Action<string> reportSkipped)
     return imported;
 }
 
-    // Приватний метод виклику події
+    // Приватний метод виклику події**
     private void OnChanged(
         Product product,
         CatalogChangeKind kind,
@@ -151,7 +151,7 @@ NotifySinks(
         return _store.GetById(id);
     }
 
-    // Пошук товарів за заданою умовою через Func
+    // Пошук товарів за заданою умовою через Func ****
     public IReadOnlyList<Product> FindAll(
         Func<Product, bool> predicate)
     {

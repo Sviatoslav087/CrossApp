@@ -1,14 +1,24 @@
-﻿using Core;
+﻿
+using System;
+using System.IO;
+using System.Linq;
+using Core;
 using Core.Abstractions;
 using Core.Services;
 using Core.Storage;
 using Core.Events;
 using Core.Notifications;
+using Core.Reports;
+using Core.Domain;
 
 try
 {
     // Вибір способу зберігання
     bool useFile = args.Contains("--file");
+
+    // Визначення команди (ігноруємо --file)
+    var command = args.FirstOrDefault(
+        a => !a.StartsWith("--")) ?? "report-top";
 
     // Шлях до JSON-файлу
     string dataPath = Path.Combine(
@@ -21,20 +31,21 @@ try
         ? new FileCatalogStore(dataPath)
         : new InMemoryCatalogStore(SampleData.Products());
 
-// Створення обробників повідомлень
-string logPath = Path.Combine(
-    AppContext.BaseDirectory,
-    "logs",
-    "app.log");
+    // Створення обробників повідомлень
+    string logPath = Path.Combine(
+        AppContext.BaseDirectory,
+        "logs",
+        "app.log");
 
-INotificationSink[] sinks =
-{
-    new ConsoleSink(),
-    new FileSink(logPath)
-};
+    INotificationSink[] sinks =
+    {
+        new ConsoleSink(),
+        new FileSink(logPath)
+    };
 
-// Передавання обробників у сервіс
-var service = new CatalogService(store, sinks);
+    // Передавання обробників у сервіс
+    var service = new CatalogService(store, sinks);
+
     Directory.CreateDirectory(
         Path.GetDirectoryName(logPath)!);
 
@@ -116,8 +127,7 @@ var service = new CatalogService(store, sinks);
 
     service.Changed -= OnCatalogChanged;
 
-    // Після відписки повідомлення в консоль і файл не надходять
-    // Але лямбда продовжує рахувати події
+    // Лямбда продовжує рахувати події
     service.Receive(created.Id, 5);
 
     Console.WriteLine("Виконано надходження після відписки.");
@@ -150,7 +160,7 @@ var service = new CatalogService(store, sinks);
         "SKU-204;Флешка 32GB;шт;15"
     };
 
-    // Імпорт товарів із повідомленнями про пропущені рядки
+    // Імпорт товарів
     int imported = service.Import(
         importRows,
         message => Console.WriteLine($"Пропущено: {message}")
@@ -158,6 +168,126 @@ var service = new CatalogService(store, sinks);
 
     Console.WriteLine(
         $"Успішно імпортовано товарів: {imported}");
+
+    // ==========================================
+    // ЛАБОРАТОРНА РОБОТА №7: ЗВІТИ ЧЕРЕЗ LINQ
+    // ==========================================
+
+    Console.WriteLine();
+    Console.WriteLine("================================");
+    Console.WriteLine("       ЗВІТИ ЧЕРЕЗ LINQ");
+    Console.WriteLine("================================");
+    Console.WriteLine();
+
+    // Отримання товарів для звітів
+    var items = service.All();
+
+    switch (command)
+    {
+        // Звіт 1: Топ-5 товарів
+        case "report-top":
+
+            Console.WriteLine("ТОП-5 ТОВАРІВ ЗА КІЛЬКІСТЮ:");
+            Console.WriteLine();
+
+            Print(ReportService.TopByQuantity(items, 5));
+
+            break;
+
+        // Звіт 2: Товари з малим залишком
+        case "report-low":
+
+            Console.WriteLine("ТОВАРИ З МАЛИМ ЗАЛИШКОМ:");
+            Console.WriteLine();
+
+            Print(ReportService.LowStock(items, 10));
+
+            break;
+
+        // Звіт 3: Групування за одиницями
+        case "report-groups":
+
+            Console.WriteLine("ГРУПУВАННЯ ЗА ОДИНИЦЯМИ ВИМІРЮВАННЯ:");
+            Console.WriteLine();
+
+            foreach (var g in ReportService.ByUnit(items))
+            {
+                Console.WriteLine(
+                    $"{g.Key,-6} позицій: {g.Count,3} " +
+                    $"сумарно: {g.TotalQuantity,6}");
+            }
+
+            break;
+
+        // Звіт 4: Загальна статистика
+        case "report-sum":
+
+            Console.WriteLine("ЗАГАЛЬНА СТАТИСТИКА:");
+            Console.WriteLine();
+
+            var t = ReportService.Totals(items);
+
+            Console.WriteLine(
+                $"Позицій: {t.Items}, " +
+                $"всього: {t.Total}, " +
+                $"середнє: {t.Average:F2}, " +
+                $"максимум: {t.Max}");
+
+            break;
+
+        // Демонстрація відкладеного виконання
+        case "report-demo":
+
+            Console.WriteLine("ДЕМОНСТРАЦІЯ ВІДКЛАДЕНОГО ВИКОНАННЯ:");
+            Console.WriteLine();
+
+            var source = items.ToList();
+
+            var query = source.Where(p => p.Quantity < 10);
+
+            Console.WriteLine(
+                $"Дефіцитних до змін: {query.Count()}");
+
+            source.Add(Product.Create(
+                "tmp00001",
+                "SKU-999",
+                "Скоба",
+                "шт",
+                3));
+
+            Console.WriteLine(
+                $"Дефіцитних після змін: {query.Count()}");
+
+            var snapshot = query.ToList();
+
+            source.Clear();
+
+            Console.WriteLine(
+                $"У знімку лишилось: {snapshot.Count}");
+
+            break;
+
+        default:
+
+            Console.WriteLine("Доступні команди:");
+            Console.WriteLine("report-top");
+            Console.WriteLine("report-low");
+            Console.WriteLine("report-groups");
+            Console.WriteLine("report-sum");
+            Console.WriteLine("report-demo");
+
+            break;
+    }
+
+    // Метод виведення результатів звіту
+    static void Print(IReadOnlyList<StockLine> lines)
+    {
+        foreach (var l in lines)
+        {
+            Console.WriteLine(
+                $"{l.Sku,-10} {l.Name,-22} {l.Quantity,6} {l.Unit}");
+        }
+    }
 }
 catch (Exception ex)
 {
